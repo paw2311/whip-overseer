@@ -1,0 +1,6 @@
+{
+  "name": "whip-overseer",
+  "version": "0.1.0",
+  "description": "A pixel robot above the message box cracks a whip at Claude's little mascot every time you send a message; say \"faster\" for a double crack.",
+  "types": "./types/index.d.ts"
+}
