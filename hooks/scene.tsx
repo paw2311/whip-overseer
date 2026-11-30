@@ -15,18 +15,19 @@ const TICK_MS = 45
 const ROWS = 9
 
 const PALETTE: Readonly<Record<string, string>> = {
-  o: '#D97757', // mascot
+  o: 'claude', // mascot, in the theme's Claude orange
   k: '#141414', // eyes and boots
   h: '#C0392B', // robot's hat
   w: '#F3E9DC', // robot's face
   r: '#E8743B', // robot's body
   b: '#7A4A2A', // whip handle
 }
-const WHIP = '#F7F7F7'
-const TRAIL = '#8C8C8C'
-const CRACK = '#FFD43B'
-const BUBBLE_BG = '#FFFFFF'
-const BUBBLE_FG = '#111111'
+// Theme colors, so the whip and the bubbles show in light and dark mode alike.
+const WHIP = 'text'
+const TRAIL = 'inactive'
+const CRACK = 'warning'
+const BUBBLE_BG = 'text'
+const BUBBLE_FG = 'inverseText'
 
 // Two pixel rows go into one character cell (half blocks), so each sprite
 // has an even number of rows. '.' is see-through.
