@@ -25,10 +25,10 @@ Answer `y` to add the marketplace, then press Enter to install it for your user.
 
 `voice/whip-voice.ps1` listens on your microphone with Windows' own speech recognition. When you say "faster" while the Claude app is the window in front, it types "faster" into the message box and presses Enter, so the robot cracks the whip. In any other window it does nothing, and nothing leaves your computer.
 
-Open **Windows PowerShell** (not PowerShell 7) and run:
+Open **Windows PowerShell** (not PowerShell 7) and paste:
 
 ```
-powershell -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/paw2311/whip-overseer/main/voice/whip-voice.ps1)))"
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/paw2311/whip-overseer/main/voice/whip-voice.ps1)))
 ```
 
 Leave that window open while you use Claude; close it or press Ctrl+C to stop. It only reacts to the one word, and only when it is fairly sure. If background talk sets it off, download `whip-voice.ps1` and run it stricter: `powershell -ExecutionPolicy Bypass -File whip-voice.ps1 -MinConfidence 0.8`.
