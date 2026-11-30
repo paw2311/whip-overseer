@@ -3,7 +3,7 @@
 A little pixel robot sits just above the right end of the message box, whip in hand, and Claude's mascot sits at the left. Every message you send makes the robot shout "CHOP CHOP!", swing the whip over the chat and crack it next to the mascot, which panics: "OKAY OKAY OKAY OKAY".
 
 - Put the word **faster** in a message (typed or dictated) and the robot yells "FASTER!" and cracks the whip twice.
-- A message that is only "faster" ("Faster.", "Faster, faster!" as dictation writes it) cracks the whip twice and is not sent to Claude.
+- A message that is only "faster" ("Faster.", "Faster, faster!" as dictation writes it) cracks the whip twice, and Claude answers just "OKAY OKAY OKAY OKAY".
 - `/crack` cracks it without sending Claude anything.
 - A crack sound plays where Claude Code can play sounds (macOS).
 

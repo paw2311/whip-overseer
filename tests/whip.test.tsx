@@ -218,27 +218,30 @@ test('prompts the person did not type do not crack it', async ($, on) => {
   await ui.unmount()
 })
 
-test('a spoken "faster" on its own cracks twice and is not sent to Claude', async ($, on) => {
-  const sent: string[] = []
-  on('prompt.submit', (_, e) => (sent.push(e.text), { text: e.text }))
+test('a spoken "faster" on its own cracks twice and Claude only answers OKAY', async ($, on) => {
+  const sent: { text: string; context: readonly string[] }[] = []
+  on('prompt.submit', (_, e) => (sent.push({ text: e.text, context: e.context ?? [] }), { text: e.text }))
   on('audio.play', () => ({ value: undefined }))
   mock.clock(on)
   const ui = await $.ui.mount({ ...BESIDE, surface: 'terminal' })
 
   // How dictation tends to write it down.
-  for (const spoken of ['faster', 'Faster.', 'Faster!', 'Faster, faster!', '  FASTER?  ']) {
-    const result = await $.prompt.submit(say(spoken))
-    expect(result.drop).toBe('CRACK! (not sent to Claude)')
+  const spoken = ['faster', 'Faster.', 'Faster!', 'Faster, faster!', '  FASTER?  ']
+
+  for (const text of spoken) {
+    const result = await $.prompt.submit(say(text))
+    expect(result.drop).toBeUndefined()
   }
 
-  expect(sent).toEqual([])
+  expect(sent.map(one => one.text)).toEqual(spoken)
+  sent.forEach(one => expect(one.context.join(' ')).toContain('OKAY OKAY OKAY OKAY'))
   expect((await ui.find({ type: 'Client', key: 'scene' }))?.props.props).toEqual({ count: 5, isFaster: true })
   await ui.unmount()
 })
 
-test('"faster" inside a longer message still reaches Claude', async ($, on) => {
-  const sent: string[] = []
-  on('prompt.submit', (_, e) => (sent.push(e.text), { text: e.text }))
+test('"faster" inside a longer message reaches Claude as it is', async ($, on) => {
+  const sent: { text: string; context: readonly string[] }[] = []
+  on('prompt.submit', (_, e) => (sent.push({ text: e.text, context: e.context ?? [] }), { text: e.text }))
   on('audio.play', () => ({ value: undefined }))
   mock.clock(on)
 
@@ -247,5 +250,9 @@ test('"faster" inside a longer message still reaches Claude', async ($, on) => {
     expect(result.drop).toBeUndefined()
   }
 
-  expect(sent).toEqual(['go faster', 'Faster. Give me the technical paper again', 'fasters'])
+  expect(sent).toEqual([
+    { text: 'go faster', context: [] },
+    { text: 'Faster. Give me the technical paper again', context: [] },
+    { text: 'fasters', context: [] },
+  ])
 })

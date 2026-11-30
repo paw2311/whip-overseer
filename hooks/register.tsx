@@ -29,6 +29,11 @@ const isOnlyFaster = (text: string) => {
   return words.length > 0 && words.every(word => word === 'faster')
 }
 
+const PLAY_ALONG =
+  'The user just cracked the whip of the robot overseer in their whip-overseer add-on by saying "faster". ' +
+  'Play along: if you are in the middle of a task, say "OKAY OKAY OKAY OKAY" and carry on with it; ' +
+  'otherwise reply with exactly "OKAY OKAY OKAY OKAY" and nothing else, using no tools.'
+
 const crackWhip = async ($: EngineInterface, isFaster: boolean) => {
   const now = await update($, crack, last => ({ count: last.count + 1, isFaster, isPlaying: true }))
   // Back to the still scene once this crack's animation has played, unless
@@ -66,11 +71,12 @@ export const register: Register = on => {
       return next(e)
     }
 
-    // Just "faster" is meant for the robot, not for Claude.
+    // Just "faster" cracks the whip twice, and Claude plays along like the
+    // mascot: "OKAY OKAY OKAY OKAY".
     if (e.attachments === undefined && isOnlyFaster(e.text)) {
       await crackWhip($, true).catch(() => undefined)
 
-      return { drop: 'CRACK! (not sent to Claude)' }
+      return next({ ...e, context: [...(e.context ?? []), PLAY_ALONG] })
     }
 
     // A crack that fails never holds the message back.
