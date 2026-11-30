@@ -7,7 +7,7 @@ A little pixel robot sits just above the right end of the message box, whip in h
 - `/crack` cracks it without sending Claude anything.
 - A crack sound plays where Claude Code can play sounds (macOS).
 
-Shows in the Claude desktop app's Code tab and in the terminal's fullscreen layout, wherever the chat is at least about 50 columns wide. Apps can't share the microphone with mods, so claps can't trigger it.
+In the Claude desktop and phone apps the scene is a smooth animated drawing the width of the chat, in the band just above the message box. In the terminal's fullscreen layout it is drawn in characters beside the prompt. Chats that run in the cloud are not drawn by the apps, so it shows in chats that run on your own computer. Apps can't share the microphone with mods, so claps can't trigger it.
 
 ## Install
 

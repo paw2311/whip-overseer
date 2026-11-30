@@ -2,19 +2,18 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Crack } from '../types'
+import { playMs, sceneWidth, whipSvg } from './whip-svg'
 
 const crack = atom({ plugin: 'whip-overseer', key: 'crack' } as const, {
   count: 0,
   isFaster: false,
 } satisfies Crack)
 
-// The scene is 9 rows tall; narrower than this the robot and the mascot
-// would sit on top of each other.
+// The scene is 9 rows tall and as wide as the chat; narrower than this the
+// robot and the mascot would sit on top of each other.
 const SCENE_ROWS = 9
-const MIN_COLUMNS = 34
-const MAX_COLUMNS = 72
-// Room left on the far side so the mascot is not cut by the chat's left edge.
-const LEFT_MARGIN = 14
+const MIN_COLUMNS = 46
+const MAX_COLUMNS = 240
 
 const FASTER = /\bfaster\b/i
 
@@ -31,7 +30,14 @@ const isOnlyFaster = (text: string) => {
 }
 
 const crackWhip = async ($: EngineInterface, isFaster: boolean) => {
-  await update($, crack, last => ({ count: last.count + 1, isFaster }))
+  const now = await update($, crack, last => ({ count: last.count + 1, isFaster, isPlaying: true }))
+  // Back to the still scene once this crack's animation has played, unless
+  // another crack started meanwhile.
+  $.clock.after(playMs(isFaster), () => {
+    void update($, crack, last => (last.count === now.count ? { ...last, isPlaying: false } : last)).catch(
+      () => undefined,
+    )
+  })
   // Plays where the engine has a player (macOS); elsewhere it is skipped.
   void $.audio
     .play({ asset: isFaster ? 'sounds/crack-double.wav' : 'sounds/crack.wav' })
@@ -73,12 +79,32 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
-    if (e.surface !== 'terminal' && e.surface !== 'desktop') {
+  // The desktop and phone apps: a smooth animated drawing just above the
+  // message box, the width of the chat.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if ((e.surface !== 'desktop' && e.surface !== 'mobile') || e.props.hasSurvey) {
       return next(e)
     }
 
-    const columns = Math.min(e.props.floatColumns - LEFT_MARGIN, MAX_COLUMNS)
+    const { count, isFaster, isPlaying = false } = await read($, crack)
+    const { Svg } = $.ui.resolve(e)
+
+    return (
+      <Svg
+        source={whipSvg(sceneWidth(e.props.bodyColumns), { count, isFaster, isPlaying })}
+        alt={isPlaying ? 'A robot cracks a whip at Claude' : 'A robot with a whip stands guard over Claude'}
+        isInteractive
+      />
+    )
+  })
+
+  // The terminal: the same scene in character cells, floating beside the prompt.
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    if (e.surface !== 'terminal') {
+      return next(e)
+    }
+
+    const columns = Math.min(e.props.floatColumns - 2, MAX_COLUMNS)
 
     if (columns < MIN_COLUMNS) {
       return next(e)

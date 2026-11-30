@@ -2,17 +2,24 @@ import type { ClientModule, ClientSurface, RenderElement } from 'claude-code'
 
 import type { SceneProps } from '../types'
 
-// The scene: Claude's little mascot bottom left, the robot overseer bottom
-// right holding a whip. A new `count` in the props swings the whip once (twice
-// when `isFaster`), cracks it next to the mascot and makes the mascot panic.
+// The scene: Claude's little mascot at the left edge of the chat, the robot
+// overseer at the right holding a whip. A new `count` in the props swings the
+// whip once (twice when `isFaster`), cracks it next to the mascot and makes the
+// mascot panic.
+//
+// Everything is pixel art: a canvas two pixels tall per character cell, turned
+// into half-block characters at the end, with the speech bubbles and CRACK!
+// written over it as text.
 
 type SceneState = { seen: number; frame: number; isFaster: boolean }
 type Point = { x: number; y: number }
 type Cell = { ch: string; color?: string; bg?: string; isBold?: boolean }
 type Grid = (Cell | undefined)[][]
+type Canvas = (string | undefined)[][]
 
 const TICK_MS = 45
 const ROWS = 9
+const PIXEL_ROWS = ROWS * 2
 
 const PALETTE: Readonly<Record<string, string>> = {
   o: 'claude', // mascot, in the theme's Claude orange
@@ -29,8 +36,7 @@ const CRACK = 'warning'
 const BUBBLE_BG = 'text'
 const BUBBLE_FG = 'inverseText'
 
-// Two pixel rows go into one character cell (half blocks), so each sprite
-// has an even number of rows. '.' is see-through.
+// '.' is see-through. Each sprite has an even number of rows.
 const MASCOT = [
   '..oooooo..',
   '.oooooooo.',
@@ -63,10 +69,25 @@ const ROBOT = [
   '.rr..rr.',
   '.kk..kk.',
 ]
+// The spark where the tip snaps.
+const SPARK: readonly Point[] = [
+  { x: 0, y: 0 },
+  { x: -1, y: 0 },
+  { x: 1, y: 0 },
+  { x: 0, y: -1 },
+  { x: 0, y: 1 },
+  { x: -2, y: -2 },
+  { x: 2, y: -2 },
+  { x: -2, y: 2 },
+  { x: 2, y: 2 },
+]
 
-const MASCOT_X = 2
-const MASCOT_Y = ROWS - MASCOT.length / 2
-const ROBOT_Y = ROWS - ROBOT.length / 2
+const MASCOT_WIDTH = 10
+const ROBOT_WIDTH = 8
+const MASCOT_TOP = PIXEL_ROWS - MASCOT.length
+const ROBOT_TOP = PIXEL_ROWS - ROBOT.length
+// The scene needs this much room between the mascot and the robot.
+const MIN_SPAN = 24
 
 // Frames are TICK_MS apart. The whip passes through keyframes 0-9 once, and a
 // second time from 2 when the crack was a "faster" one.
@@ -93,92 +114,87 @@ const whipKeyAt = (frame: number, isFaster: boolean) => {
 const isWithin = (frame: number, starts: readonly number[], length: number) =>
   starts.some(start => frame >= start && frame < start + length)
 
-const keyframes = (columns: number): { tip: Point; ctrl: Point }[] => {
-  const at = (share: number) => Math.round(columns * share)
+// Where the whip's tip and the curve's pull are at each keyframe, in pixels:
+// up over the robot's head, back, a long swing over the chat, down to snap
+// beside the mascot, then dragged back along the floor.
+const keyframes = (hand: Point, target: number): { tip: Point; ctrl: Point }[] => {
+  const along = (share: number) => Math.round(target + (hand.x - target) * share)
+  const floor = PIXEL_ROWS - 1
 
   return [
-    { tip: { x: columns - 14, y: 6 }, ctrl: { x: columns - 12, y: 7 } },
-    { tip: { x: columns - 7, y: 0 }, ctrl: { x: columns - 14, y: 2 } },
-    { tip: { x: columns - 2, y: 1 }, ctrl: { x: columns - 9, y: -2 } },
-    { tip: { x: at(0.55), y: 0 }, ctrl: { x: columns - 6, y: -3 } },
-    { tip: { x: at(0.3), y: 2 }, ctrl: { x: at(0.65), y: -3 } },
-    { tip: { x: 14, y: 5 }, ctrl: { x: at(0.5), y: -2 } },
-    { tip: { x: 12, y: 6 }, ctrl: { x: at(0.5), y: 0 } },
-    { tip: { x: 16, y: 8 }, ctrl: { x: at(0.5), y: 4 } },
-    { tip: { x: at(0.45), y: 8 }, ctrl: { x: at(0.65), y: 8 } },
-    { tip: { x: columns - 16, y: 8 }, ctrl: { x: columns - 13, y: 8 } },
+    { tip: { x: hand.x - 4, y: floor }, ctrl: { x: hand.x - 2, y: floor - 1 } },
+    { tip: { x: hand.x + 3, y: 0 }, ctrl: { x: hand.x - 6, y: 4 } },
+    { tip: { x: hand.x + 8, y: 2 }, ctrl: { x: hand.x + 1, y: -4 } },
+    { tip: { x: along(0.6), y: -1 }, ctrl: { x: hand.x + 4, y: -8 } },
+    { tip: { x: along(0.3), y: 2 }, ctrl: { x: along(0.75), y: -8 } },
+    { tip: { x: target + 3, y: 9 }, ctrl: { x: along(0.5), y: -6 } },
+    { tip: { x: target + 2, y: 12 }, ctrl: { x: along(0.5), y: -2 } },
+    { tip: { x: target + 6, y: floor }, ctrl: { x: along(0.5), y: 8 } },
+    { tip: { x: along(0.5), y: floor }, ctrl: { x: along(0.7), y: floor } },
+    { tip: { x: hand.x - 12, y: floor }, ctrl: { x: hand.x - 6, y: floor } },
   ]
 }
 
-const paint = (grid: Grid, x: number, y: number, cell: Cell) => {
-  const row = grid[y]
+const plot = (canvas: Canvas, x: number, y: number, color: string) => {
+  const row = canvas[y]
 
   if (row !== undefined && x >= 0 && x < row.length) {
-    row[x] = cell
+    row[x] = color
   }
 }
 
-const paintSprite = (grid: Grid, sprite: readonly string[], left: number, top: number) => {
-  for (let pair = 0; pair < sprite.length / 2; pair++) {
-    const upper = sprite[pair * 2] ?? ''
-    const lower = sprite[pair * 2 + 1] ?? ''
+const drawSprite = (canvas: Canvas, sprite: readonly string[], left: number, top: number) => {
+  sprite.forEach((line, y) => {
+    ;[...line].forEach((key, x) => {
+      const color = PALETTE[key]
 
-    for (let x = 0; x < Math.max(upper.length, lower.length); x++) {
-      const above = PALETTE[upper[x] ?? '.']
-      const below = PALETTE[lower[x] ?? '.']
-
-      if (above !== undefined && above === below) {
-        paint(grid, left + x, top + pair, { ch: '█', color: above })
-      } else if (above !== undefined && below !== undefined) {
-        paint(grid, left + x, top + pair, { ch: '▀', color: above, bg: below })
-      } else if (above !== undefined) {
-        paint(grid, left + x, top + pair, { ch: '▀', color: above })
-      } else if (below !== undefined) {
-        paint(grid, left + x, top + pair, { ch: '▄', color: below })
+      if (color !== undefined) {
+        plot(canvas, left + x, top + y, color)
       }
-    }
-  }
+    })
+  })
 }
 
-const paintText = (grid: Grid, text: string, left: number, top: number, style: Omit<Cell, 'ch'>) => {
-  ;[...text].forEach((ch, i) => paint(grid, left + i, top, { ...style, ch }))
-}
-
-// A quadratic curve from the hand to the tip, one line-drawing character per
-// cell, each picked by the curve's direction there (cells are twice as tall
-// as they are wide).
-const paintCurve = (grid: Grid, from: Point, ctrl: Point, to: Point, color: string) => {
-  const span =
-    Math.abs(to.x - from.x) + Math.abs(ctrl.x - from.x) + 2 * (Math.abs(to.y - from.y) + Math.abs(ctrl.y - from.y))
-  const steps = Math.max(8, span * 2)
-  const points: Point[] = []
+// A quadratic curve from the hand to the tip, one pixel thick, two near the
+// handle so the whip tapers towards its tip.
+const drawCurve = (canvas: Canvas, from: Point, ctrl: Point, to: Point, color: string) => {
+  const span = Math.abs(to.x - from.x) + Math.abs(ctrl.x - from.x) + Math.abs(to.y - from.y) + Math.abs(ctrl.y - from.y)
+  const steps = Math.max(16, span * 3)
 
   for (let i = 0; i <= steps; i++) {
     const t = i / steps
     const x = Math.round((1 - t) * (1 - t) * from.x + 2 * (1 - t) * t * ctrl.x + t * t * to.x)
     const y = Math.round((1 - t) * (1 - t) * from.y + 2 * (1 - t) * t * ctrl.y + t * t * to.y)
-    const last = points[points.length - 1]
+    plot(canvas, x, y, color)
 
-    if (last === undefined || last.x !== x || last.y !== y) {
-      points.push({ x, y })
+    if (t < 0.2) {
+      plot(canvas, x, y + 1, color)
     }
   }
+}
 
-  points.forEach((point, i) => {
-    const before = points[i - 1] ?? point
-    const after = points[i + 1] ?? point
-    const dx = after.x - before.x
-    const dy = (after.y - before.y) * 2
-    const ch =
-      Math.abs(dy) * 2 < Math.abs(dx)
-        ? '─'
-        : Math.abs(dx) * 2 < Math.abs(dy)
-          ? '│'
-          : dx > 0 === dy > 0
-            ? '╲'
-            : '╱'
+const toCells = (canvas: Canvas, columns: number): Grid =>
+  Array.from({ length: ROWS }, (_, row) =>
+    Array.from({ length: columns }, (_, x): Cell | undefined => {
+      const above = canvas[row * 2]?.[x]
+      const below = canvas[row * 2 + 1]?.[x]
 
-    paint(grid, point.x, point.y, { ch, color })
+      if (above !== undefined && above === below) return { ch: '█', color: above }
+      if (above !== undefined && below !== undefined) return { ch: '▀', color: above, bg: below }
+      if (above !== undefined) return { ch: '▀', color: above }
+      if (below !== undefined) return { ch: '▄', color: below }
+
+      return undefined
+    }),
+  )
+
+const write = (grid: Grid, text: string, left: number, top: number, style: Omit<Cell, 'ch'>) => {
+  const row = grid[top]
+
+  ;[...text].forEach((ch, i) => {
+    if (row !== undefined && left + i >= 0 && left + i < row.length) {
+      row[left + i] = { ...style, ch }
+    }
   })
 }
 
@@ -237,6 +253,20 @@ const drawGrid = (grid: Grid, surface: ClientSurface<SceneState>, columns: numbe
   )
 }
 
+// The mascot stands where the chat's text starts, clear of whatever cuts the
+// scene off at the left; with nothing to measure, as far left as is safe.
+const mascotLeft = (surface: ClientSurface<SceneState>, columns: number) => {
+  const cut = surface.beneath
+    .filter(shape => shape.kind === 'interface' && shape.x <= 0)
+    .reduce((edge, shape) => Math.max(edge, shape.x + shape.columns), 0)
+  const text = surface.beneath.filter(shape => shape.kind === 'conversation').map(shape => shape.x)
+  const textLeft = text.length > 0 ? Math.min(...text) : undefined
+  const left = Math.max(cut + 1, textLeft ?? (cut > 0 ? cut + 1 : 2))
+  const furthest = columns - ROBOT_WIDTH - 2 - MIN_SPAN - MASCOT_WIDTH
+
+  return Math.max(0, Math.min(left, furthest))
+}
+
 const advance = (surface: ClientSurface<SceneState>) => {
   const state = surface.state
 
@@ -264,7 +294,7 @@ const Scene: ClientModule<SceneProps, SceneState> = (props, surface) => {
   const columns = surface.columns
   const { Box } = surface.elements
 
-  if (columns < 30 || surface.rows < ROWS) {
+  if (columns < MASCOT_WIDTH + MIN_SPAN + ROBOT_WIDTH + 4 || surface.rows < ROWS) {
     return <Box />
   }
 
@@ -273,52 +303,59 @@ const Scene: ClientModule<SceneProps, SceneState> = (props, surface) => {
   const impacts = impactsOf(isFaster)
   const isHit = isActive && isWithin(frame, impacts, 8)
   const isStill = surface.isMotionReduced
-  const grid: Grid = Array.from({ length: ROWS }, () => new Array<Cell | undefined>(columns).fill(undefined))
+  const canvas: Canvas = Array.from({ length: PIXEL_ROWS }, () => new Array<string | undefined>(columns).fill(undefined))
 
   // The characters, the mascot jumping side to side while it is hit.
+  const mascotX = mascotLeft(surface, columns)
+  const robotX = columns - ROBOT_WIDTH - 1
   const shake = isHit && !isStill ? (frame % 2 === 0 ? -1 : 1) : 0
-  paintSprite(grid, isHit ? MASCOT_HIT : MASCOT, MASCOT_X + shake, MASCOT_Y)
-  paintSprite(grid, ROBOT, columns - 9, ROBOT_Y)
+  drawSprite(canvas, isHit ? MASCOT_HIT : MASCOT, mascotX + shake, MASCOT_TOP)
+  drawSprite(canvas, ROBOT, robotX, ROBOT_TOP)
 
   // The whip, with fading trails behind it while it comes down.
-  const keys = keyframes(columns)
-  const hand = { x: columns - 10, y: ROBOT_Y + 3 }
+  const hand = { x: robotX - 1, y: ROBOT_TOP + 6 }
+  const keys = keyframes(hand, mascotX + MASCOT_WIDTH)
   const key = isStill ? REST_KEY : whipKeyAt(frame, isFaster)
 
-  for (const back of [2, 1]) {
+  for (const back of [3, 2, 1]) {
     const trail = keys[key - back]
 
     if (key >= 3 && key <= IMPACT_KEY && trail !== undefined) {
-      paintCurve(grid, hand, trail.ctrl, trail.tip, TRAIL)
+      drawCurve(canvas, hand, trail.ctrl, trail.tip, TRAIL)
     }
   }
 
   const whip = keys[key]
 
   if (whip !== undefined) {
-    paintCurve(grid, hand, whip.ctrl, whip.tip, WHIP)
+    drawCurve(canvas, hand, whip.ctrl, whip.tip, WHIP)
   }
+
+  const impact = keys[IMPACT_KEY]
+
+  if (isActive && isWithin(frame, impacts, 3) && impact !== undefined) {
+    SPARK.forEach(dot => plot(canvas, impact.tip.x + dot.x, impact.tip.y + dot.y, CRACK))
+  }
+
+  const grid = toCells(canvas, columns)
+  const mascotRow = MASCOT_TOP / 2
+  const robotRow = ROBOT_TOP / 2
 
   // CRACK! where the tip snaps, and both of them talking.
   if (isActive && isWithin(frame, impacts, 10)) {
-    const jitter = frame % 2
-    paintText(grid, 'CRACK!', MASCOT_X + 11 + jitter, MASCOT_Y - 1, { color: CRACK, isBold: true })
-
-    if (isWithin(frame, impacts, 3)) {
-      paintText(grid, '*', MASCOT_X + 11, MASCOT_Y + 1, { color: CRACK, isBold: true })
-    }
+    write(grid, 'CRACK!', mascotX + MASCOT_WIDTH + 2 + (frame % 2), mascotRow - 1, { color: CRACK, isBold: true })
   }
 
   if (isActive && frame >= 1 && frame < (isFaster ? 40 : 30)) {
     const words = isFaster ? ' FASTER! ' : ' CHOP CHOP! '
-    paintText(grid, words, columns - words.length - 1, ROBOT_Y - 2, { color: BUBBLE_FG, bg: BUBBLE_BG, isBold: true })
-    paintText(grid, '▼', columns - 6, ROBOT_Y - 1, { color: BUBBLE_BG })
+    write(grid, words, columns - words.length, robotRow - 2, { color: BUBBLE_FG, bg: BUBBLE_BG, isBold: true })
+    write(grid, '▼', robotX + 3, robotRow - 1, { color: BUBBLE_BG })
   }
 
   if (isActive && frame >= IMPACT_KEY + 1) {
     const words = isFaster ? ' OKAY OKAY OKAY OKAY OKAY!! ' : ' OKAY OKAY OKAY OKAY '
-    paintText(grid, words, 0, MASCOT_Y - 2, { color: BUBBLE_FG, bg: BUBBLE_BG, isBold: true })
-    paintText(grid, '▼', MASCOT_X + 3, MASCOT_Y - 1, { color: BUBBLE_BG })
+    write(grid, words, mascotX, mascotRow - 2, { color: BUBBLE_FG, bg: BUBBLE_BG, isBold: true })
+    write(grid, '▼', mascotX + 4, mascotRow - 1, { color: BUBBLE_BG })
   }
 
   return drawGrid(grid, surface, columns)
